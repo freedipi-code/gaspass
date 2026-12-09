@@ -1,4 +1,5 @@
 require('dotenv').config();
+const { normalizeMiniAppUrl } = require('./telegram-webapp');
 
 function required(name) {
   const v = process.env[name];
@@ -15,6 +16,11 @@ const config = {
     path: process.env.WEBHOOK_PATH || '/api/telegram/webhook',
     secret: process.env.WEBHOOK_SECRET || '',
     port: parseInt(process.env.PORT || '3000', 10),
+  },
+  miniApp: {
+    url: normalizeMiniAppUrl(
+      process.env.MINI_APP_URL || process.env.WEBHOOK_DOMAIN || ''
+    ),
   },
   wallets: {
     btc: process.env.BTC_WALLET || '',

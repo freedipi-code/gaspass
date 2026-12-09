@@ -5,6 +5,7 @@ const bot = require('./bot/bot');
 const adminRouter = require('./bot/admin.router');
 const storefrontRouter = require('./storefront.router');
 const { createAdminAuth } = require('./admin-auth');
+const { isHttpsUrl } = require('./telegram-webapp');
 
 function setupExpressApp(app) {
   app.locals.bot = bot;
@@ -13,10 +14,11 @@ function setupExpressApp(app) {
     sessionSecret: config.adminAuth.sessionSecret,
     loginPage: path.join(__dirname, 'public/admin/login.html'),
   });
-  // Public storefront and its API
+  // Public storefront & Mini App and its API
   app.use('/api/store', storefrontRouter);
   app.use('/images', express.static(path.join(__dirname, '..', 'images')));
   app.get('/images/:file', (_req, res) => res.sendFile(path.join(__dirname, '..', 'images', 'cana.jpeg')));
+  app.get('/miniapp', (_req, res) => res.sendFile(path.join(__dirname, 'public/store/index.html')));
   app.use('/', express.static(path.join(__dirname, 'public/store')));
   // Password-protected admin dashboard and API
   app.use(express.urlencoded({ extended: false, limit: '10kb' }));
@@ -29,10 +31,40 @@ function setupExpressApp(app) {
   app.get('/health', (_req, res) => res.json({ ok: true }));
 }
 
+async function configureTelegramMiniApp() {
+  try {
+    await bot.telegram.setMyCommands([
+      { command: 'start', description: 'Show the storefront catalog' },
+      { command: 'app', description: 'Open the Telegram Mini App' },
+      { command: 'cart', description: 'View your cart' },
+      { command: 'orders', description: 'View your past orders' },
+      { command: 'info', description: 'Shipping, payment & returns info' },
+      { command: 'support', description: 'Contact support' },
+      { command: 'help', description: 'Show available commands' },
+    ]);
+
+    if (isHttpsUrl(config.miniApp.url)) {
+      await bot.telegram.setChatMenuButton({
+        menuButton: {
+          type: 'web_app',
+          text: '🛍️ Shop',
+          web_app: { url: config.miniApp.url },
+        },
+      });
+      console.log(`📱 Mini App Menu Button configuré : ${config.miniApp.url}`);
+    } else {
+      console.log('ℹ️  Mini App Menu Button non configuré (MINI_APP_URL ou WEBHOOK_DOMAIN HTTPS requis).');
+    }
+  } catch (err) {
+    console.warn('⚠️  Impossible de configurer le Menu Button Mini App :', err.message);
+  }
+}
+
 async function startPolling() {
   await bot.telegram.deleteWebhook({ drop_pending_updates: false }).catch(() => {});
   const me = await bot.telegram.getMe();
   console.log(`🤖 Bot lancé en mode POLLING (dev) — @${me.username}`);
+  await configureTelegramMiniApp();
   
   // Start Express for admin dashboard in development/polling
   const app = express();
@@ -84,6 +116,8 @@ async function startWebhook() {
     console.log(`   URL configurée : ${url}`);
     console.log(`📊 Admin Dashboard disponible sur /admin`);
   });
+
+  await configureTelegramMiniApp();
 }
 
 (async () => {

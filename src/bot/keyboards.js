@@ -1,5 +1,12 @@
 const { Markup } = require('telegraf');
 const shop = require('../shop.config');
+const config = require('../config');
+const { isHttpsUrl } = require('../telegram-webapp');
+
+function miniAppButton(label = '📱 Open Mini App') {
+  if (!isHttpsUrl(config.miniApp.url)) return null;
+  return Markup.button.webApp(label, config.miniApp.url);
+}
 
 // ── Helpers ──
 
@@ -68,6 +75,11 @@ function catalogKeyboard(page, totalPages, categories, categoryFilter, cartQuant
     cartButton(cartQuantity, 'View Cart'),
   ]);
 
+  const webApp = miniAppButton();
+  if (webApp) {
+    rows.push([webApp]);
+  }
+
   // Category filter buttons (2 per row)
   const catButtons = categories.map((c) => {
     const isActive = categoryFilter === String(c.id);
@@ -132,7 +144,12 @@ function productDetailKeyboard(product, variants, productIndex, totalProducts, c
 // ── Home menu (simplified for storefront) ──
 
 const homeMenu = () => {
-  const rows = [
+  const rows = [];
+  const webApp = miniAppButton('🛍️ Open Mini App');
+  if (webApp) {
+    rows.push([webApp]);
+  }
+  rows.push(
     [
       Markup.button.callback('🛍️ Browse Shop', 'shop'),
       Markup.button.callback('🛒 View Cart', 'cart'),
@@ -142,7 +159,7 @@ const homeMenu = () => {
       Markup.button.callback('ℹ️ Information', 'info'),
     ],
     [Markup.button.callback('🎫 Support', 'support')],
-  ];
+  );
 
   if (shop.channelUrl) {
     rows.push([Markup.button.url('📢 ' + shop.channelLabel, shop.channelUrl)]);
@@ -162,5 +179,6 @@ module.exports = {
   starsVisual,
   formatPrice,
   cartButton,
+  miniAppButton,
   chunk,
 };

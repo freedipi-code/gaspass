@@ -4,6 +4,7 @@ const prisma = require('./db/client');
 const config = require('./config');
 const cryptoService = require('./services/crypto.service');
 const notifyService = require('./services/notify.service');
+const { verifyTelegramInitData } = require('./telegram-webapp');
 const {
   clearSessionCookie,
   hashPassword,
@@ -402,14 +403,32 @@ router.post('/orders', requireAdult, loadCustomer, async (req, res) => {
       paymentMethod,
     );
 
+    const tgUser = verifyTelegramInitData(req.get('x-telegram-init-data'), config.botToken);
+
     const order = await prisma.$transaction(async (tx) => {
-      const user = req.customer
-        ? await tx.user.update({ where: { id: req.customer.id }, data: { fullName: customer.name } })
-        : await tx.user.upsert({
+      let user;
+      if (req.customer) {
+        user = await tx.user.update({ where: { id: req.customer.id }, data: { fullName: customer.name } });
+      } else if (tgUser) {
+        user = await tx.user.upsert({
+          where: { telegramId: tgUser.id },
+          create: {
+            telegramId: tgUser.id,
+            username: tgUser.username,
+            fullName: tgUser.fullName || customer.name,
+          },
+          update: {
+            username: tgUser.username || undefined,
+            fullName: tgUser.fullName || customer.name,
+          },
+        });
+      } else {
+        user = await tx.user.upsert({
           where: { telegramId: `web:${browserId}` },
           create: { telegramId: `web:${browserId}`, fullName: customer.name },
           update: { fullName: customer.name },
         });
+      }
 
       for (const [productId, quantity] of quantitiesByProduct) {
         const updated = await tx.product.updateMany({
@@ -461,7 +480,10 @@ router.post('/orders', requireAdult, loadCustomer, async (req, res) => {
 
     const bot = req.app.locals.bot;
     if (bot) {
-      notifyService.notifyNewOrder(bot, order, { from: { username: 'web_order' } });
+      const notifyCtx = tgUser
+        ? { from: { id: Number(tgUser.id) || tgUser.id, username: tgUser.username || 'miniapp_order' } }
+        : { from: { username: 'web_order' } };
+      notifyService.notifyNewOrder(bot, order, notifyCtx);
     }
   } catch (error) {
     console.error('Storefront checkout error:', error.message);
