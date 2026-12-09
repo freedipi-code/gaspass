@@ -3,7 +3,9 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const {
   isHttpsUrl,
+  isTelegramDeepLink,
   normalizeMiniAppUrl,
+  resolvePublicUrl,
   verifyTelegramInitData,
 } = require('../src/telegram-webapp');
 
@@ -29,6 +31,17 @@ test('normalizeMiniAppUrl adds https and strips trailing slashes', () => {
   assert.equal(normalizeMiniAppUrl('https://shop.example.com/miniapp/'), 'https://shop.example.com/miniapp');
   assert.equal(isHttpsUrl('https://shop.example.com'), true);
   assert.equal(isHttpsUrl('http://localhost:3000'), false);
+});
+
+test('resolvePublicUrl ignores t.me links and selects valid server domain', () => {
+  assert.equal(isTelegramDeepLink('https://t.me/MyBot/Shop'), true);
+  assert.equal(isTelegramDeepLink('https://shop.example.com'), false);
+  assert.equal(
+    resolvePublicUrl('t.me/MyBot/Shop', '', 'shop.example.com/'),
+    'https://shop.example.com'
+  );
+  assert.equal(resolvePublicUrl('https://t.me/MyBot/Shop'), '');
+  assert.equal(isHttpsUrl('https://t.me/MyBot/Shop'), false);
 });
 
 test('verifyTelegramInitData accepts valid signed initData and rejects tampering', () => {

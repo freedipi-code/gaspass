@@ -1,5 +1,5 @@
 require('dotenv').config();
-const { normalizeMiniAppUrl } = require('./telegram-webapp');
+const { resolvePublicUrl } = require('./telegram-webapp');
 
 function required(name) {
   const v = process.env[name];
@@ -7,20 +7,27 @@ function required(name) {
   return v;
 }
 
+const webhookDomain = resolvePublicUrl(
+  process.env.WEBHOOK_DOMAIN,
+  process.env.RENDER_EXTERNAL_URL,
+  process.env.RENDER_EXTERNAL_HOSTNAME,
+  process.env.DOKPLOY_DEPLOY_URL,
+  process.env.RAILWAY_PUBLIC_DOMAIN,
+  process.env.MINI_APP_URL
+);
+
 const config = {
   botToken: required('BOT_TOKEN'),
   adminId: required('ADMIN_ID'),
-  mode: process.env.BOT_MODE || 'polling', // 'polling' | 'webhook'
+  mode: (process.env.BOT_MODE || 'polling').trim().toLowerCase(), // 'polling' | 'webhook'
   webhook: {
-    domain: process.env.WEBHOOK_DOMAIN || '',
+    domain: webhookDomain,
     path: process.env.WEBHOOK_PATH || '/api/telegram/webhook',
     secret: process.env.WEBHOOK_SECRET || '',
     port: parseInt(process.env.PORT || '3000', 10),
   },
   miniApp: {
-    url: normalizeMiniAppUrl(
-      process.env.MINI_APP_URL || process.env.WEBHOOK_DOMAIN || ''
-    ),
+    url: resolvePublicUrl(process.env.MINI_APP_URL, webhookDomain),
   },
   wallets: {
     btc: process.env.BTC_WALLET || '',

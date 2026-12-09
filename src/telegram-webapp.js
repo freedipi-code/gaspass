@@ -14,7 +14,27 @@ function normalizeMiniAppUrl(rawUrl) {
  * Telegram requires HTTPS URLs for Web App / Mini App buttons.
  */
 function isHttpsUrl(url) {
-  return typeof url === 'string' && /^https:\/\/[^/\s]+/i.test(url);
+  return typeof url === 'string' && /^https:\/\/[^/\s]+/i.test(url) && !isTelegramDeepLink(url);
+}
+
+/**
+ * Detect t.me / telegram.me deep links so they are never used as server/webhook URLs.
+ */
+function isTelegramDeepLink(url) {
+  return typeof url === 'string' && /^https?:\/\/(t\.me|telegram\.me)\b/i.test(url.trim());
+}
+
+/**
+ * Pick the first valid public server URL from a list of environment candidates.
+ */
+function resolvePublicUrl(...candidates) {
+  for (const raw of candidates) {
+    const normalized = normalizeMiniAppUrl(raw);
+    if (normalized && !isTelegramDeepLink(normalized)) {
+      return normalized;
+    }
+  }
+  return '';
 }
 
 /**
@@ -76,6 +96,8 @@ function verifyTelegramInitData(initData, botToken, maxAgeSeconds = 86400) {
 
 module.exports = {
   isHttpsUrl,
+  isTelegramDeepLink,
   normalizeMiniAppUrl,
+  resolvePublicUrl,
   verifyTelegramInitData,
 };

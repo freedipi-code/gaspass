@@ -7,7 +7,10 @@ const storefrontRouter = require('./storefront.router');
 const { createAdminAuth } = require('./admin-auth');
 const { isHttpsUrl } = require('./telegram-webapp');
 
+let httpServer = null;
+
 function setupExpressApp(app) {
+  app.set('trust proxy', 1);
   app.locals.bot = bot;
   const adminAuth = createAdminAuth({
     passwordHash: config.adminAuth.passwordHash,
@@ -70,7 +73,7 @@ async function startPolling() {
   const app = express();
   setupExpressApp(app);
   const port = config.webhook.port || 3000;
-  app.listen(port, () => {
+  httpServer = app.listen(port, '0.0.0.0', () => {
     console.log(`📊 Admin Dashboard disponible sur http://localhost:${port}/admin`);
   });
 
@@ -78,16 +81,21 @@ async function startPolling() {
 }
 
 async function startWebhook() {
-  if (!config.webhook.domain) {
-    throw new Error('WEBHOOK_DOMAIN est requis en mode webhook');
+  if (!isHttpsUrl(config.webhook.domain)) {
+    throw new Error(
+      'WEBHOOK_DOMAIN (URL HTTPS valide, ex: https://mon-site.com) est requis en mode BOT_MODE=webhook'
+    );
   }
   const app = express();
-  const url = config.webhook.domain.replace(/\/$/, '') + config.webhook.path;
+  const webhookPath = config.webhook.path.startsWith('/')
+    ? config.webhook.path
+    : `/${config.webhook.path}`;
+  const url = config.webhook.domain.replace(/\/$/, '') + webhookPath;
   const me = await bot.telegram.getMe();
 
   // Parse and validate Telegram payloads before they reach Telegraf. Some
   // hosting probes POST an empty JSON object to the configured webhook URL.
-  app.use(config.webhook.path, express.json({ limit: '1mb' }), (req, res, next) => {
+  app.use(webhookPath, express.json({ limit: '1mb' }), (req, res, next) => {
     if (req.method !== 'POST') return res.sendStatus(405);
     const update = req.body;
     const eventTypes = update && typeof update === 'object'
@@ -104,20 +112,35 @@ async function startWebhook() {
   setupExpressApp(app);
 
   // Webhook Telegram avec validation par secret token
-  app.use(await bot.createWebhook({
-    domain: config.webhook.domain,
-    path: config.webhook.path,
-    secret_token: config.webhook.secret || undefined,
-    drop_pending_updates: false,
+  app.use(bot.webhookCallback(webhookPath, {
+    secretToken: config.webhook.secret || undefined,
   }));
 
-  app.listen(config.webhook.port, () => {
-    console.log(`🤖 Bot lancé en mode WEBHOOK sur le port ${config.webhook.port} — @${me.username}`);
-    console.log(`   URL configurée : ${url}`);
-    console.log(`📊 Admin Dashboard disponible sur /admin`);
+  await new Promise((resolve) => {
+    httpServer = app.listen(config.webhook.port, '0.0.0.0', resolve);
+  });
+
+  console.log(`🤖 Bot lancé en mode WEBHOOK sur le port ${config.webhook.port} — @${me.username}`);
+  console.log(`   URL configurée : ${url}`);
+  console.log(`📊 Admin Dashboard disponible sur /admin`);
+
+  await bot.telegram.setWebhook(url, {
+    secret_token: config.webhook.secret || undefined,
+    drop_pending_updates: false,
   });
 
   await configureTelegramMiniApp();
+}
+
+function shutdown(signal) {
+  try {
+    bot.stop(signal);
+  } catch (_) {}
+  if (httpServer) {
+    httpServer.close(() => process.exit(0));
+  } else {
+    process.exit(0);
+  }
 }
 
 (async () => {
@@ -134,5 +157,5 @@ async function startWebhook() {
 })();
 
 // Arrêt propre
-process.once('SIGINT', () => bot.stop('SIGINT'));
-process.once('SIGTERM', () => bot.stop('SIGTERM'));
+process.once('SIGINT', () => shutdown('SIGINT'));
+process.once('SIGTERM', () => shutdown('SIGTERM'));
